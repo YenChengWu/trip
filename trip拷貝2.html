@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>都來｜彰化輕裝二日遊</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700&display=swap" rel="stylesheet">
+
+    <style>
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            scroll-behavior: smooth;
+            background-color: #f8fafc;
+            -webkit-tap-highlight-color: transparent; /* Remove tap highlight on mobile */
+        }
+        /* Timeline & Route Styles */
+        .timeline-line {
+            position: absolute;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 4px;
+            height: 100%;
+            background-color: #e5e7eb;
+            z-index: 0;
+        }
+        .timeline-item:hover .timeline-content {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+        }
+        
+        /* Horizontal Route Scroll */
+        .horizontal-route-container {
+            overflow-x: auto;
+            white-space: nowrap;
+            -webkit-overflow-scrolling: touch;
+            padding-bottom: 20px; /* Space for scrollbar/shadow */
+        }
+        .h-route-step {
+            display: inline-flex;
+            flex-direction: column;
+            align-items: center;
+            min-width: 100px;
+            position: relative;
+            vertical-align: top;
+        }
+        .h-route-line {
+            position: absolute;
+            top: 16px;
+            left: 50%;
+            width: 100%;
+            height: 3px;
+            background-color: #cbd5e1;
+            z-index: 0;
+        }
+        .h-route-step:last-child .h-route-line {
+            display: none;
+        }
+        
+        /* Member & Food Cards */
+        .member-card, .food-card {
+            transition: all 0.2s ease;
+            user-select: none; /* Prevent default text selection to prioritize copy script */
+        }
+        .member-card:active, .food-card:active {
+            transform: scale(0.98);
+        }
+
+        /* Toast Notification */
+        #toast {
+            visibility: hidden;
+            min-width: 250px;
+            background-color: #333;
+            color: #fff;
+            text-align: center;
+            border-radius: 8px;
+            padding: 12px;
+            position: fixed;
+            z-index: 9999;
+            left: 50%;
+            bottom: 30px;
+            transform: translateX(-50%);
+            font-size: 14px;
+            opacity: 0;
+            transition: opacity 0.3s, bottom 0.3s;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+        }
+        #toast.show {
+            visibility: visible;
+            opacity: 1;
+            bottom: 50px;
+        }
+
+        /* Map Animations */
+        .map-path {
+            stroke-dasharray: 10;
+            animation: dash 30s linear infinite;
+        }
+        @keyframes dash {
+            to { stroke-dashoffset: -1000; }
+        }
+        .map-marker {
+            cursor: pointer;
+            transition: transform 0.3s ease;
+        }
+        .map-marker:hover {
+            transform: scale(1.2);
+        }
+        
+        /* Long Press / Click Feedback Class */
+        .copied-anim {
+            animation: flashGreen 0.5s ease;
+        }
+        @keyframes flashGreen {
+            0% { background-color: rgba(34, 197, 94, 0.2); }
+            100% { background-color: transparent; }
+        }
+
+        @media (min-width: 768px) {
+            .chart-container { height: 350px; }
+        }
+    </style>
+</head>
+<body class="text-slate-800">
+
+    <!-- Toast Notification -->
+    <div id="toast"><i class="fa-solid fa-check-circle mr-2 text-green-400"></i>已複製到剪貼簿</div>
+
+    <nav class="fixed top-0 w-full bg-white/95 backdrop-blur-md shadow-sm z-50">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6">
+            <div class="flex justify-between items-center py-4">
+                <div class="text-xl font-bold text-indigo-600 tracking-wider flex items-center">
+                    <span class="bg-indigo-600 text-white px-2 py-1 rounded mr-2 text-sm">TEAM</span>
+                    都來
+                </div>
+                <div class="hidden md:flex space-x-8 text-sm font-medium text-slate-600">
+                    <button onclick="scrollToSection('overview')" class="hover:text-indigo-600 transition">行程總覽</button>
+                    <button onclick="scrollToSection('route-map')" class="hover:text-indigo-600 transition">路線圖</button>
+                    <button onclick="scrollToSection('food')" class="hover:text-indigo-600 transition">美食大全</button>
+                    <button onclick="scrollToSection('members')" class="hover:text-indigo-600 transition">隊員資料</button>
+                </div>
+                <button class="md:hidden text-slate-600" onclick="toggleMobileMenu()">
+                    <i class="fa-solid fa-bars text-xl"></i>
+                </button>
+            </div>
+        </div>
+        <div id="mobile-menu" class="hidden md:hidden bg-white border-t border-slate-100">
+            <div class="flex flex-col p-4 space-y-3">
+                <button onclick="scrollToSection('overview')" class="text-left text-slate-600">行程總覽</button>
+                <button onclick="scrollToSection('route-map')" class="text-left text-slate-600">路線圖</button>
+                <button onclick="scrollToSection('food')" class="text-left text-slate-600">美食大全</button>
+                <button onclick="scrollToSection('members')" class="text-left text-slate-600">隊員資料</button>
+            </div>
+        </div>
+    </nav>
+
+    <header class="pt-32 pb-20 px-4 bg-gradient-to-br from-indigo-50 to-blue-100 text-center">
+        <div class="max-w-4xl mx-auto">
+            <span class="inline-block py-1 px-3 rounded-full bg-indigo-100 text-indigo-600 text-xs font-bold mb-4 tracking-wide">2025.11.22 (六) - 11.23 (日)</span>
+            <h1 class="text-4xl md:text-6xl font-bold text-slate-900 mb-6 leading-tight">
+                彰化二日遊：<br><span class="text-indigo-600">都來</span> 輕裝出發
+            </h1>
+            <p class="text-lg text-slate-600 mb-8 max-w-2xl mx-auto">
+                不寄行李、不走回頭路。結合鹿港古蹟、精誠夜市與員林網美景點的極致效率行程。
+            </p>
+            <div class="flex justify-center gap-4">
+                <button onclick="scrollToSection('route-map')" class="px-8 py-3 bg-indigo-600 text-white rounded-lg shadow-lg hover:bg-indigo-700 transition font-medium">
+                    查看路線
+                </button>
+                <button onclick="scrollToSection('food')" class="px-8 py-3 bg-white text-indigo-600 border border-indigo-200 rounded-lg shadow hover:bg-indigo-50 transition font-medium">
+                    美食列表
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <section id="overview" class="py-20 px-4 max-w-6xl mx-auto">
+        <h2 class="text-3xl font-bold mb-6 text-center text-slate-800">預算與策略</h2>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-12 items-center">
+            <div>
+                <h3 class="text-2xl font-bold mb-6 text-slate-800 border-l-4 border-indigo-500 pl-4">核心策略</h3>
+                <ul class="space-y-6">
+                    <li class="flex items-start">
+                        <div class="w-10 h-10 rounded-full bg-amber-100 flex items-center justify-center text-amber-600 mt-1"><i class="fa-solid fa-bag-shopping"></i></div>
+                        <div class="ml-4"><h4 class="text-xl font-semibold">輕裝行軍</h4><p class="text-slate-600">全程背包客模式，免去置物櫃。</p></div>
+                    </li>
+                    <li class="flex items-start">
+                        <div class="w-10 h-10 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-600 mt-1"><i class="fa-solid fa-wallet"></i></div>
+                        <div class="ml-4"><h4 class="text-xl font-semibold">精算控制</h4><p class="text-slate-600">固定支出 $1,956/人。</p></div>
+                    </li>
+                </ul>
+            </div>
+            <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 relative">
+                <h3 class="text-lg font-bold mb-2 text-center text-slate-700">固定費用分解 (每人)</h3>
+                <div class="text-center mb-4">
+                    <span class="text-4xl font-bold text-indigo-600">$1,956</span>
+                    <span class="text-sm text-slate-400">/人</span>
+                </div>
+                <div class="chart-container">
+                    <canvas id="budgetChart"></canvas>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Route Map Section -->
+    <section id="route-map" class="py-20 px-4 bg-slate-50">
+        <div class="max-w-6xl mx-auto">
+            <h2 class="text-3xl font-bold mb-4 text-center text-slate-800">行程路線圖</h2>
+            <p class="text-center text-slate-500 mb-8 flex items-center justify-center">
+                <i class="fa-regular fa-hand-point-up mr-2"></i> 點擊或長按下方地點名稱可直接複製
+            </p>
+
+            <!-- Horizontal Route (New Feature) -->
+            <div class="bg-white p-6 rounded-2xl shadow-sm mb-10 border border-slate-200">
+                <div class="horizontal-route-container">
+                    <!-- Stations generated by JS -->
+                    <div id="h-route-wrapper" class="flex min-w-max px-4 pt-2">
+                        <!-- Filled by JS -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- SVG Map -->
+            <div class="bg-white p-4 rounded-3xl shadow-lg border border-slate-200 overflow-hidden relative max-w-4xl mx-auto">
+                <div class="absolute top-6 right-6 z-10 bg-white/90 p-3 rounded-lg shadow border border-slate-100 text-xs">
+                    <div class="flex items-center mb-2"><span class="w-8 h-1 bg-indigo-500 mr-2 rounded"></span> Day 1 路線</div>
+                    <div class="flex items-center"><span class="w-8 h-1 bg-pink-400 mr-2 rounded"></span> Day 2 路線</div>
+                </div>
+                <svg viewBox="0 0 600 550" class="w-full h-auto select-none">
+                    <!-- Simplified Geography -->
+                    <path d="M20,180 Q100,150 160,180 T200,300 T100,350 T20,300 Z" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="2" />
+                    <text x="80" y="320" class="text-sm fill-emerald-600 font-bold opacity-50" font-size="20">鹿港鎮</text>
+                    <path d="M150,50 Q250,20 300,80 T280,180 T180,150 Z" fill="#eff6ff" stroke="#bfdbfe" stroke-width="2" />
+                    <text x="200" y="120" class="text-sm fill-blue-600 font-bold opacity-50" font-size="20">和美鎮</text>
+                    <path d="M300,80 Q400,50 480,100 T500,220 T350,250 T280,180 Z" fill="#fff7ed" stroke="#fed7aa" stroke-width="2" />
+                    <text x="380" y="160" class="text-sm fill-orange-600 font-bold opacity-50" font-size="20">彰化市</text>
+                    <path d="M300,300 Q450,300 500,350 T480,480 T300,500 T250,400 Z" fill="#fff1f2" stroke="#fecdd3" stroke-width="2" />
+                    <text x="380" y="450" class="text-sm fill-rose-600 font-bold opacity-50" font-size="20">員林市</text>
+
+                    <!-- Routes -->
+                    <path d="M380,190 Q300,250 150,250" fill="none" stroke="#6366f1" stroke-width="3" class="map-path" stroke-linecap="round" />
+                    <path d="M150,250 Q320,280 340,220" fill="none" stroke="#6366f1" stroke-width="3" class="map-path" stroke-dasharray="5,5" />
+                    <path d="M340,220 Q320,150 240,110" fill="none" stroke="#6366f1" stroke-width="3" class="map-path" />
+                    <path d="M240,110 Q350,110 380,190" fill="none" stroke="#f472b6" stroke-width="3" class="map-path" />
+                    <path d="M380,190 Q420,300 400,400" fill="none" stroke="#f472b6" stroke-width="3" class="map-path" />
+                    <path d="M400,400 Q460,410 460,430" fill="none" stroke="#f472b6" stroke-width="3" class="map-path" />
+
+                    <!-- Markers -->
+                    <g class="map-marker">
+                        <circle cx="380" cy="190" r="15" fill="#3b82f6" stroke="white" stroke-width="3" />
+                        <text x="380" y="195" text-anchor="middle" fill="white" font-size="12" font-weight="bold">1</text>
+                        <rect x="390" y="175" width="80" height="24" rx="4" fill="white" stroke="#cbd5e1" />
+                        <text x="430" y="192" text-anchor="middle" font-size="12" fill="#334155">彰化車站</text>
+                    </g>
+                    <g class="map-marker">
+                        <circle cx="150" cy="250" r="15" fill="#3b82f6" stroke="white" stroke-width="3" />
+                        <text x="150" y="255" text-anchor="middle" fill="white" font-size="12" font-weight="bold">2</text>
+                        <rect x="80" y="265" width="70" height="24" rx="4" fill="white" stroke="#cbd5e1" />
+                        <text x="115" y="282" text-anchor="middle" font-size="12" fill="#334155">鹿港老街</text>
+                    </g>
+                    <g class="map-marker">
+                        <circle cx="340" cy="220" r="15" fill="#3b82f6" stroke="white" stroke-width="3" />
+                        <text x="340" y="225" text-anchor="middle" fill="white" font-size="12" font-weight="bold">3</text>
+                        <rect x="260" y="230" width="70" height="24" rx="4" fill="white" stroke="#cbd5e1" />
+                        <text x="295" y="247" text-anchor="middle" font-size="12" fill="#334155">精誠夜市</text>
+                    </g>
+                    <g class="map-marker">
+                        <circle cx="240" cy="110" r="18" fill="#4f46e5" stroke="white" stroke-width="3" />
+                        <text x="240" y="115" text-anchor="middle" fill="white" font-size="12" font-weight="bold">4</text>
+                        <rect x="180" y="75" width="80" height="24" rx="4" fill="white" stroke="#cbd5e1" />
+                        <text x="220" y="92" text-anchor="middle" font-size="12" fill="#334155">和美民宿</text>
+                    </g>
+                    <g class="map-marker">
+                        <circle cx="400" cy="400" r="15" fill="#f43f5e" stroke="white" stroke-width="3" />
+                        <text x="400" y="405" text-anchor="middle" fill="white" font-size="12" font-weight="bold">5</text>
+                        <rect x="330" y="410" width="70" height="24" rx="4" fill="white" stroke="#cbd5e1" />
+                        <text x="365" y="427" text-anchor="middle" font-size="12" fill="#334155">員林車站</text>
+                    </g>
+                    <g class="map-marker">
+                        <circle cx="460" cy="430" r="15" fill="#f43f5e" stroke="white" stroke-width="3" />
+                        <text x="460" y="435" text-anchor="middle" fill="white" font-size="12" font-weight="bold">6</text>
+                        <rect x="475" y="420" width="70" height="24" rx="4" fill="white" stroke="#cbd5e1" />
+                        <text x="510" y="437" text-anchor="middle" font-size="12" fill="#334155">琉璃仙境</text>
+                    </g>
+                </svg>
+            </div>
+        </div>
+    </section>
+
+    <!-- Food Section -->
+    <section id="food" class="py-20 px-4 bg-white">
+        <div class="max-w-6xl mx-auto">
+            <h2 class="text-3xl font-bold mb-2 text-center text-slate-800">美食地圖</h2>
+            <p class="text-center text-slate-500 mb-8 flex items-center justify-center">
+                <i class="fa-solid fa-copy mr-2"></i> 點擊卡片中的「店名」或「地址」即可複製
+            </p>
+
+            <!-- Food Filters -->
+            <div id="food-filters" class="flex flex-wrap justify-center gap-2 mb-8">
+                <!-- JS will populate buttons -->
+            </div>
+
+            <!-- Food Grid -->
+            <div id="food-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                <!-- JS will populate cards -->
+            </div>
+        </div>
+    </section>
+
+    <section id="members" class="py-20 px-4 bg-slate-50">
+        <div class="max-w-6xl mx-auto">
+            <h2 class="text-3xl font-bold mb-10 text-center text-slate-800">隊員資料</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                <!-- Captain -->
+                <div class="member-card bg-white p-6 rounded-xl shadow-sm border-t-4 border-indigo-600 border border-slate-100">
+                    <div class="flex justify-between items-start mb-4">
+                        <div class="bg-indigo-100 text-indigo-700 text-xs font-bold px-2 py-1 rounded">隊長</div>
+                        <i class="fa-solid fa-crown text-amber-400 text-xl"></i>
+                    </div>
+                    <h3 class="text-xl font-bold text-slate-800 mb-1">吳彥呈</h3>
+                    <div class="space-y-3 mt-4">
+                        <a href="tel:0977327497" class="flex items-center text-slate-600 hover:text-indigo-600 transition">
+                            <i class="fa-solid fa-phone w-6 text-center mr-2 text-slate-400"></i><span class="font-mono text-sm">0977-327-497</span>
+                        </a>
+                        <div class="flex items-start text-slate-600">
+                            <i class="fa-solid fa-location-dot w-6 text-center mr-2 text-slate-400 mt-1"></i><span class="text-sm">台科第一宿舍</span>
+                        </div>
+                    </div>
+                </div>
+                <!-- Recorder -->
+                <div class="member-card bg-white p-6 rounded-xl shadow-sm border-t-4 border-emerald-500 border border-slate-100">
+                    <div class="flex justify-between items-start mb-4">
+                        <div class="bg-emerald-100 text-emerald-700 text-xs font-bold px-2 py-1 rounded">記錄員</div>
+                        <i class="fa-solid fa-pen-to-square text-emerald-400 text-xl"></i>
+                    </div>
+                    <h3 class="text-xl font-bold text-slate-800 mb-1">蘇郁晴</h3>
+                    <div class="space-y-3 mt-4">
+                        <a href="tel:0903092831" class="flex items-center text-slate-600 hover:text-indigo-600 transition">
+                            <i class="fa-solid fa-phone w-6 text-center mr-2 text-slate-400"></i><span class="font-mono text-sm">0903-092-831</span>
+                        </a>
+                        <div class="flex items-start text-slate-600">
+                            <i class="fa-solid fa-location-dot w-6 text-center mr-2 text-slate-400 mt-1"></i><span class="text-sm">台大女二舍</span>
+                        </div>
+                    </div>
+                </div>
+                <!-- Member 1 -->
+                <div class="member-card bg-white p-6 rounded-xl shadow-sm border-t-4 border-slate-300 border border-slate-100">
+                    <div class="flex justify-between items-start mb-4">
+                        <div class="bg-slate-100 text-slate-600 text-xs font-bold px-2 py-1 rounded">隊員</div>
+                        <i class="fa-solid fa-user text-slate-400 text-xl"></i>
+                    </div>
+                    <h3 class="text-xl font-bold text-slate-800 mb-1">葉祐辰</h3>
+                    <div class="space-y-3 mt-4">
+                        <a href="tel:0965276172" class="flex items-center text-slate-600 hover:text-indigo-600 transition">
+                            <i class="fa-solid fa-phone w-6 text-center mr-2 text-slate-400"></i><span class="font-mono text-sm">0965-276-172</span>
+                        </a>
+                        <div class="flex items-start text-slate-600">
+                            <i class="fa-solid fa-location-dot w-6 text-center mr-2 text-slate-400 mt-1"></i><span class="text-sm">台大男三舍</span>
+                        </div>
+                    </div>
+                </div>
+                <!-- Member 2 -->
+                <div class="member-card bg-white p-6 rounded-xl shadow-sm border-t-4 border-slate-300 border border-slate-100">
+                    <div class="flex justify-between items-start mb-4">
+                        <div class="bg-slate-100 text-slate-600 text-xs font-bold px-2 py-1 rounded">隊員</div>
+                        <i class="fa-solid fa-user text-slate-400 text-xl"></i>
+                    </div>
+                    <h3 class="text-xl font-bold text-slate-800 mb-1">莊忻宸</h3>
+                    <div class="space-y-3 mt-4">
+                        <a href="tel:0902385129" class="flex items-center text-slate-600 hover:text-indigo-600 transition">
+                            <i class="fa-solid fa-phone w-6 text-center mr-2 text-slate-400"></i><span class="font-mono text-sm">0902-385-129</span>
+                        </a>
+                        <div class="flex items-start text-slate-600">
+                            <i class="fa-solid fa-location-dot w-6 text-center mr-2 text-slate-400 mt-1"></i><span class="text-sm">深坑</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <footer class="bg-slate-800 text-slate-300 py-8 text-center">
+        <p class="font-medium">都來 &copy; 2025</p>
+        <p class="text-sm mt-2 text-slate-500">Designed by Your Personal AI Planner</p>
+    </footer>
+
+    <script>
+        // --- Toast Notification Logic ---
+        function showToast(message) {
+            const toast = document.getElementById("toast");
+            toast.innerHTML = `<i class="fa-solid fa-check-circle mr-2 text-green-400"></i> ${message}`;
+            toast.className = "show";
+            setTimeout(() => { toast.className = toast.className.replace("show", ""); }, 2500);
+        }
+
+        function copyToClipboard(text, element) {
+            navigator.clipboard.writeText(text).then(() => {
+                showToast(`已複製：${text}`);
+                if(element) {
+                    element.classList.add('copied-anim');
+                    setTimeout(() => element.classList.remove('copied-anim'), 500);
+                }
+            }).catch(err => {
+                console.error('Failed to copy: ', err);
+                showToast('複製失敗，請手動複製');
+            });
+        }
+
+        // --- Data for Route ---
+        const routeStations = [
+            { id: 1, name: '台北車站', desc: 'Day 1 出發' },
+            { id: 2, name: '彰化車站', desc: '轉乘起點' },
+            { id: 3, name: '鹿港老街', desc: '古蹟巡禮' },
+            { id: 4, name: '精誠夜市', desc: '晚餐宵夜' },
+            { id: 5, name: '和美民宿', desc: '住宿休息' },
+            { id: 6, name: '彰化車站', desc: 'Day 2 轉乘' },
+            { id: 7, name: '員林車站', desc: '午餐/寄物' },
+            { id: 8, name: '琉璃仙境', desc: '網美景點' }
+        ];
+
+        // --- Data for Food (38 Items) ---
+        const foodData = [
+            // 鹿港小吃 (6)
+            { cat: 'lukang_snack', name: '阿振肉包', addr: '彰化縣鹿港鎮中山路71號' },
+            { cat: 'lukang_snack', name: '王罔麵線糊', addr: '彰化縣鹿港鎮民族路268號' },
+            { cat: 'lukang_snack', name: '輝鴻蚵仔煎', addr: '彰化縣鹿港鎮民生路53號' },
+            { cat: 'lukang_snack', name: '蚯蚓龍山麵線糊', addr: '彰化縣鹿港鎮美市街193號' },
+            { cat: 'lukang_snack', name: '鹿港肉羹泉', addr: '彰化縣鹿港鎮公園路一段41號' },
+            { cat: 'lukang_snack', name: '發記粉粿冰', addr: '彰化縣鹿港鎮民族路198號' },
+
+            // 鹿港伴手禮 (3)
+            { cat: 'lukang_gift', name: '玉珍齋', addr: '彰化縣鹿港鎮民族路168號' },
+            { cat: 'lukang_gift', name: '鄭玉珍餅舖', addr: '彰化縣鹿港鎮埔頭街23號' },
+            { cat: 'lukang_gift', name: '鼎泰興水蒸蛋糕', addr: '彰化縣鹿港鎮中山路26號' },
+
+            // 精誠夜市 (10) - 統一地址但標註攤位
+            { cat: 'night_market', name: '數一數二碳烤雞排', addr: '精誠夜市內 (林森路162號)' },
+            { cat: 'night_market', name: '祥旺地瓜球', addr: '精誠夜市內 (人氣排隊店)' },
+            { cat: 'night_market', name: '生炒鴨肉羹', addr: '精誠夜市內' },
+            { cat: 'night_market', name: '紐西蘭牛排', addr: '精誠夜市內' },
+            { cat: 'night_market', name: '旺記清蒸臭豆腐', addr: '精誠夜市內' },
+            { cat: 'night_market', name: '紫山藥餅', addr: '精誠夜市內 (招牌必吃)' },
+            { cat: 'night_market', name: '蔥油餅', addr: '精誠夜市內' },
+            { cat: 'night_market', name: '圓仔冰', addr: '精誠夜市內' },
+            { cat: 'night_market', name: '烤小卷', addr: '精誠夜市內' },
+            { cat: 'night_market', name: '豬血糕', addr: '精誠夜市內' },
+
+            // 和美民宿早餐 (3)
+            { cat: 'hemei_bf', name: '和美無名牛肉湯', addr: '彰化縣和美鎮中山路118號' },
+            { cat: 'hemei_bf', name: '謝記刈包', addr: '彰化縣和美鎮中正路129號' },
+            { cat: 'hemei_bf', name: '菜市場碗粿', addr: '和美公有零售市場內' },
+
+            // 員林市區午餐 (3)
+            { cat: 'yuanlin_lunch', name: '正邦米糕', addr: '彰化縣員林市中正路266號' },
+            { cat: 'yuanlin_lunch', name: '寶斗肉圓', addr: '彰化縣員林市三民街59號' },
+            { cat: 'yuanlin_lunch', name: '謝米糕', addr: '彰化縣員林市忠孝街98號' },
+
+            // 員林火車站晚餐 (3)
+            { cat: 'yuanlin_dinner', name: '關於餐桌', addr: '彰化縣員林市北和街25號' },
+            { cat: 'yuanlin_dinner', name: '燒肉ショジョ', addr: '彰化縣員林市中山路二段218號' },
+            { cat: 'yuanlin_dinner', name: '員林據點', addr: '彰化縣員林市中山路二段' },
+
+            // 甜點飲料 (10)
+            { cat: 'dessert', name: '旺來傳統豆花', addr: '彰化縣員林市中正路267號' },
+            { cat: 'dessert', name: '彰化木瓜牛乳大王', addr: '彰化縣彰化市中華路37號' },
+            { cat: 'dessert', name: '大苑子 (創始店)', addr: '彰化縣員林市' },
+            { cat: 'dessert', name: '拾覺細做輕飲', addr: '員林/彰化分店' },
+            { cat: 'dessert', name: '八卦山下燒麻糬', addr: '彰化縣彰化市東民街' },
+            { cat: 'dessert', name: '豆腐冰', addr: '彰化縣彰化市' },
+            { cat: 'dessert', name: '樂檸漢堡 (飲料)', addr: '彰化縣員林市' },
+            { cat: 'dessert', name: '幸福畫家', addr: '彰化縣員林市' },
+            { cat: 'dessert', name: '菊野村', addr: '彰化縣員林市' },
+            { cat: 'dessert', name: '蕃薯市八寶圓仔冰', addr: '彰化縣員林市光明街216號' }
+        ];
+
+        const categories = [
+            { id: 'all', name: '全部' },
+            { id: 'lukang_snack', name: '鹿港小吃' },
+            { id: 'lukang_gift', name: '鹿港伴手禮' },
+            { id: 'night_market', name: '精誠夜市' },
+            { id: 'hemei_bf', name: '和美早餐' },
+            { id: 'yuanlin_lunch', name: '員林午餐' },
+            { id: 'yuanlin_dinner', name: '員林晚餐' },
+            { id: 'dessert', name: '甜點飲料' }
+        ];
+
+        // --- Rendering Functions ---
+
+        function renderHorizontalRoute() {
+            const wrapper = document.getElementById('h-route-wrapper');
+            routeStations.forEach((station, index) => {
+                const div = document.createElement('div');
+                div.className = 'h-route-step';
+                div.innerHTML = `
+                    <div class="h-route-line"></div>
+                    <div class="z-10 w-8 h-8 rounded-full bg-indigo-600 text-white flex items-center justify-center font-bold mb-2 border-2 border-white shadow-sm">${index + 1}</div>
+                    <div class="text-center group cursor-pointer" onclick="copyToClipboard('${station.name}', this)">
+                        <div class="font-bold text-sm text-slate-800 group-hover:text-indigo-600 transition">${station.name}</div>
+                        <div class="text-xs text-slate-500">${station.desc}</div>
+                        <div class="text-xs text-indigo-400 opacity-0 group-hover:opacity-100 transition mt-1"><i class="fa-regular fa-copy"></i></div>
+                    </div>
+                `;
+                wrapper.appendChild(div);
+            });
+        }
+
+        function renderFoodFilters() {
+            const container = document.getElementById('food-filters');
+            categories.forEach(cat => {
+                const btn = document.createElement('button');
+                btn.className = `px-4 py-1 rounded-full text-sm border transition ${cat.id === 'all' ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'}`;
+                btn.innerText = cat.name;
+                btn.onclick = () => {
+                    // Update active state
+                    Array.from(container.children).forEach(c => {
+                        c.className = 'px-4 py-1 rounded-full text-sm border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 transition';
+                    });
+                    btn.className = 'px-4 py-1 rounded-full text-sm border border-slate-800 bg-slate-800 text-white transition';
+                    renderFoodGrid(cat.id);
+                };
+                container.appendChild(btn);
+            });
+        }
+
+        function renderFoodGrid(filterId) {
+            const container = document.getElementById('food-grid');
+            container.innerHTML = '';
+            
+            const filtered = filterId === 'all' ? foodData : foodData.filter(f => f.cat === filterId);
+            
+            filtered.forEach(item => {
+                const catName = categories.find(c => c.id === item.cat)?.name || '美食';
+                const el = document.createElement('div');
+                el.className = 'food-card bg-white rounded-xl p-5 shadow-sm border border-slate-100 relative overflow-hidden group';
+                
+                // Find color based on category
+                let badgeColor = 'bg-slate-100 text-slate-600';
+                if(item.cat.includes('lukang')) badgeColor = 'bg-orange-100 text-orange-700';
+                if(item.cat.includes('night')) badgeColor = 'bg-purple-100 text-purple-700';
+                if(item.cat.includes('yuanlin')) badgeColor = 'bg-rose-100 text-rose-700';
+                if(item.cat.includes('dessert')) badgeColor = 'bg-pink-100 text-pink-700';
+
+                el.innerHTML = `
+                    <div class="absolute top-0 right-0 p-2 opacity-10 group-hover:opacity-100 transition cursor-pointer" onclick="copyToClipboard('${item.name} ${item.addr}', this.parentElement)">
+                        <i class="fa-regular fa-copy text-slate-400 hover:text-indigo-600"></i>
+                    </div>
+                    <span class="inline-block ${badgeColor} text-xs font-bold px-2 py-1 rounded mb-2">${catName}</span>
+                    
+                    <div class="mb-3 cursor-pointer hover:bg-slate-50 p-1 rounded -ml-1 transition" onclick="copyToClipboard('${item.name}', this)">
+                        <h3 class="text-lg font-bold text-slate-800 group-hover:text-indigo-600 transition">${item.name}</h3>
+                        <div class="text-xs text-indigo-400 opacity-0 group-hover:opacity-100 h-0 group-hover:h-auto transition-all">點擊複製店名</div>
+                    </div>
+                    
+                    <div class="flex items-start text-sm text-slate-500 cursor-pointer hover:bg-slate-50 p-1 rounded -ml-1 transition" onclick="copyToClipboard('${item.addr}', this)">
+                        <i class="fa-solid fa-location-dot mt-1 mr-2 text-slate-300"></i>
+                        <span>${item.addr}</span>
+                    </div>
+                `;
+                container.appendChild(el);
+            });
+        }
+
+        function initChart() {
+            const ctx = document.getElementById('budgetChart');
+            if (!ctx) return;
+            new Chart(ctx.getContext('2d'), {
+                type: 'doughnut',
+                data: {
+                    labels: ['火車去程', '住宿', '琉璃仙境', '火車回程'],
+                    datasets: [{
+                        data: [550, 750, 200, 456],
+                        backgroundColor: ['#818cf8', '#34d399', '#f472b6', '#94a3b8'],
+                        borderWidth: 0
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { position: 'bottom', labels: { font: { size: 11 }, boxWidth: 12, padding: 15 } }
+                    }
+                }
+            });
+        }
+
+        window.onload = () => {
+            renderHorizontalRoute();
+            renderFoodFilters();
+            renderFoodGrid('all');
+            initChart();
+        };
+    </script>
+</body>
+</html>
